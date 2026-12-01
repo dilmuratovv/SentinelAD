@@ -103,6 +103,7 @@ public final class StackSessions implements Listener {
             if (!t.isBlank()) menus.add(t.trim().toLowerCase(Locale.ROOT));
         }
         storageMenus = menus;
+        HopperEvents.load(plugin.getLogger());
     }
 
     public boolean watching(Material m) {
@@ -168,6 +169,24 @@ public final class StackSessions implements Listener {
         }
     }
 
+    /**
+     * The watched items one stack brings with it: the stack itself and what is inside it (a shulker box or bundle).
+     * Picking up a full shulker box moves its contents too; counting only the box made every item in it look created
+     * from nothing.
+     */
+    private EnumMap<Material, Integer> carried(ItemStack stack, int amount) {
+        EnumMap<Material, Integer> m = new EnumMap<>(Material.class);
+        if (stack == null || amount <= 0 || stack.getType().isAir()) return m;
+        ItemStack copy = stack.clone();
+        copy.setAmount(amount);
+        add(m, new ItemStack[]{copy}, 0);
+        return m;
+    }
+
+    private static void flow(Session s, EnumMap<Material, Integer> items, int sign) {
+        items.forEach((m, n) -> s.flow.merge(m, sign * n, Integer::sum));
+    }
+
     private Set<String> areaOf(Inventory inventory, Player viewer) {
         Set<String> ids = new HashSet<>(holders.idsOf(inventory));
         if (inventory.getType() == InventoryType.ENDER_CHEST) ids.add(Holders.enderId(viewer.getUniqueId()));
@@ -192,6 +211,9 @@ public final class StackSessions implements Listener {
             for (String id : area) if (s.area.contains(id)) { s.tainted = true; }
         }
         Session s = new Session(p.getUniqueId(), top, area, count(p, top));
+        // Without hopper move events (Paper hopper.disable-move-event) hopper transfers are invisible: a container
+        // that hoppers or droppers can fill cannot be balanced, so it is not judged at all.
+        if (HopperEvents.disabledIn(p.getWorld()) && HopperEvents.fedByMachines(top)) s.tainted = true;
         s.topBefore = topCount(top);
         s.playerBefore = playerCount(p);
         for (Session other : sessions.values()) {
@@ -293,7 +315,7 @@ public final class StackSessions implements Listener {
         Session s = sessions.get(p.getUniqueId());
         if (s == null) return;
         ItemStack stack = e.getItem().getItemStack();
-        if (watching(stack.getType())) s.flow.merge(stack.getType(), Math.max(0, stack.getAmount() - e.getRemaining()), Integer::sum);
+        flow(s, carried(stack, stack.getAmount() - e.getRemaining()), 1);
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
@@ -301,20 +323,34 @@ public final class StackSessions implements Listener {
         Session s = sessions.get(e.getPlayer().getUniqueId());
         if (s == null) return;
         ItemStack stack = e.getItemDrop().getItemStack();
-        if (watching(stack.getType())) s.flow.merge(stack.getType(), -stack.getAmount(), Integer::sum);
+        flow(s, carried(stack, stack.getAmount()), -1);
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void move(InventoryMoveItemEvent e) {
-        if (sessions.isEmpty() || !watching(e.getItem().getType())) return;
-        int amount = e.getItem().getAmount();
+        if (sessions.isEmpty()) return;
+        EnumMap<Material, Integer> items = carried(e.getItem(), e.getItem().getAmount());
+        if (items.isEmpty()) return;
         for (Session s : sessions.values()) {
             Player p = org.bukkit.Bukkit.getPlayer(s.player);
             if (p == null) continue;
             boolean into = !java.util.Collections.disjoint(s.area, areaOf(e.getDestination(), p));
             boolean out = !java.util.Collections.disjoint(s.area, areaOf(e.getSource(), p));
-            if (into) s.flow.merge(e.getItem().getType(), amount, Integer::sum);
-            if (out) s.flow.merge(e.getItem().getType(), -amount, Integer::sum);
+            if (into) flow(s, items, 1);
+            if (out) flow(s, items, -1);
+        }
+    }
+
+    /** A hopper (or hopper minecart) picked an item off the ground straight into a container someone has open. */
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void hopperPickup(org.bukkit.event.inventory.InventoryPickupItemEvent e) {
+        if (sessions.isEmpty()) return;
+        ItemStack stack = e.getItem().getItemStack();
+        EnumMap<Material, Integer> items = carried(stack, stack.getAmount());
+        if (items.isEmpty()) return;
+        for (Session s : sessions.values()) {
+            Player p = org.bukkit.Bukkit.getPlayer(s.player);
+            if (p != null && !java.util.Collections.disjoint(s.area, areaOf(e.getInventory(), p))) flow(s, items, 1);
         }
     }
 

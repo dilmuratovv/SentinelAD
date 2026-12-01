@@ -123,6 +123,18 @@ public final class DupeHarness extends JavaPlugin implements Listener {
 
     private void reopen(Player p, Inventory inv) { p.openInventory(inv); p.closeInventory(); }
 
+    /** Diamonds inside the shulker boxes in an inventory. */
+    private int shulkerDiamonds(Inventory inv) {
+        int n = 0;
+        for (ItemStack i : inv.getContents()) {
+            if (i == null || !i.getType().name().endsWith("SHULKER_BOX")) continue;
+            if (i.getItemMeta() instanceof org.bukkit.inventory.meta.BlockStateMeta m && m.getBlockState() instanceof org.bukkit.block.ShulkerBox sb) {
+                n += diamonds(sb.getInventory());
+            }
+        }
+        return n;
+    }
+
     private int diamonds(Inventory inv) {
         int n = 0;
         for (ItemStack i : inv.getContents()) if (i != null && i.getType() == Material.DIAMOND) n += i.getAmount();
@@ -451,6 +463,51 @@ public final class DupeHarness extends JavaPlugin implements Listener {
             if (!kept) return "the saddle was removed: " + findings();
             return flagged(null, 1) ? "the saddle was flagged: " + findings() : null;
         }));
+
+        // Picking up a full shulker box while a chest is open moves its contents with it (AD 1.3.1 and older counted
+        // only the box and removed the contents as created from nothing).
+        Inventory c5 = chest(-3, 3);
+        int[] had = new int[1];
+        steps.add(new Step("shulker-pickup-with-chest-open-is-legit", () -> {
+            ItemStack box = new ItemStack(Material.SHULKER_BOX);
+            org.bukkit.inventory.meta.BlockStateMeta meta = (org.bukkit.inventory.meta.BlockStateMeta) box.getItemMeta();
+            org.bukkit.block.ShulkerBox sb = (org.bukkit.block.ShulkerBox) meta.getBlockState();
+            for (int i = 0; i < 5; i++) sb.getInventory().addItem(new ItemStack(Material.DIAMOND, 64));
+            meta.setBlockState(sb);
+            box.setItemMeta(meta);
+            had[0] = shulkerDiamonds(a.getInventory());
+            a.openInventory(c5);
+            Item drop = w.dropItem(a.getLocation(), box);
+            drop.setPickupDelay(0);
+            Bukkit.getScheduler().runTaskLater(this, () -> a.closeInventory(), 40);
+        }, 100, () -> !flagged("Alice", 1) && shulkerDiamonds(a.getInventory()) == had[0] + 320 ? null
+                : "inShulkers=" + shulkerDiamonds(a.getInventory()) + " before=" + had[0] + " " + findings()));
+
+        // A hopper picks items off the ground straight into itself while someone has it open (a farm collector).
+        Block hop = block(3, 3, Material.HOPPER);
+        Inventory hopper = ((org.bukkit.block.Hopper) hop.getState(false)).getInventory();
+        steps.add(new Step("hopper-pickup-into-open-hopper-is-legit", () -> {
+            hopper.clear();
+            a.openInventory(hopper);
+            w.dropItem(hop.getLocation().add(0.5, 1.2, 0.5), new ItemStack(Material.ENDER_PEARL, 16)).setVelocity(new org.bukkit.util.Vector());
+            Bukkit.getScheduler().runTaskLater(this, () -> a.closeInventory(), 60);
+        }, 100, () -> {
+            int pearls = hopper.all(Material.ENDER_PEARL).values().stream().mapToInt(ItemStack::getAmount).sum();
+            return !flagged("Alice", 1) && pearls == 16 ? null : "pearls in hopper=" + pearls + " " + findings();
+        }));
+
+        // Control: a full shulker box appearing in the inventory from nothing while a chest is open is still a dupe.
+        steps.add(new Step("shulker-from-nothing-is-flagged", () -> {
+            ItemStack box = new ItemStack(Material.SHULKER_BOX);
+            org.bukkit.inventory.meta.BlockStateMeta meta = (org.bukkit.inventory.meta.BlockStateMeta) box.getItemMeta();
+            org.bukkit.block.ShulkerBox sb = (org.bukkit.block.ShulkerBox) meta.getBlockState();
+            sb.getInventory().addItem(new ItemStack(Material.DIAMOND, 64));
+            meta.setBlockState(sb);
+            box.setItemMeta(meta);
+            a.openInventory(c5);
+            a.getInventory().addItem(box);
+            a.closeInventory();
+        }, 60, () -> flagged("Alice", 90) ? null : "not flagged: " + findings()));
 
         String stone = serial(keep[7]);
         steps.add(new Step("legit-handover", () -> {
