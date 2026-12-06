@@ -126,6 +126,7 @@ public final class LedgerService implements Listener {
     public Holders holders() { return holders; }
 
     public void start() {
+        closed = false;
         applyConfig();
         try {
             lastClean = store.load(file);
@@ -163,10 +164,13 @@ public final class LedgerService implements Listener {
     public void stop() {
         if (!enabled) return;
         for (Player p : Bukkit.getOnlinePlayers()) { process(holders.player(p, false)); process(holders.ender(p, false)); }
-        try {
-            LedgerStore.write(file, store.snapshot(), true, worldTimes());
-        } catch (IOException e) {
-            plugin.getLogger().log(Level.WARNING, "Could not save ledger.dat: " + e.getMessage());
+        synchronized (saveLock) { // waits for a background save in progress; later ones see closed and skip
+            closed = true;
+            try {
+                LedgerStore.write(file, store.snapshot(), true, worldTimes());
+            } catch (IOException e) {
+                plugin.getLogger().log(Level.WARNING, "Could not save ledger.dat: " + e.getMessage());
+            }
         }
     }
 
@@ -198,15 +202,24 @@ public final class LedgerService implements Listener {
     @EventHandler public void worldLoad(org.bukkit.event.world.WorldLoadEvent e) { if (enabled) checkRollback(e.getWorld()); }
 
     private void saveAsync() {
-        if (!dirty) return;
+        if (!dirty || closed) return;
         dirty = false;
         // Nothing is copied on the main thread: the background task walks the (concurrent) ledger itself.
         Map<String, Long> times = worldTimes();
         Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> {
-            try { LedgerStore.write(file, store.lines(), false, times); }
-            catch (IOException e) { plugin.getLogger().log(Level.WARNING, "Could not save ledger.dat: " + e.getMessage()); }
+            synchronized (saveLock) {
+                // A background save that was still waiting when the server stopped must not overwrite the clean
+                // shutdown file with a "running" one (the next start would then rebuild every item location).
+                if (closed) return;
+                try { LedgerStore.write(file, store.lines(), false, times); }
+                catch (IOException e) { plugin.getLogger().log(Level.WARNING, "Could not save ledger.dat: " + e.getMessage()); }
+            }
         });
     }
+
+    /** Orders the background saves against the shutdown save; {@link #closed} is set under it by {@link #stop()}. */
+    private final Object saveLock = new Object();
+    private volatile boolean closed;
 
     private void prune() {
         long days = plugin.getConfig().getLong("ledger.retention-days", 60);
