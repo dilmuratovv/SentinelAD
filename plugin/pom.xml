@@ -4,7 +4,7 @@
   <parent>
     <groupId>uz.sentinel.ad</groupId>
     <artifactId>sentinelad-parent</artifactId>
-    <version>1.4.0</version>
+    <version>1.4.1</version>
     <relativePath>../pom.xml</relativePath>
   </parent>
   <artifactId>SentinelAD</artifactId>
@@ -71,6 +71,12 @@
       </resource>
     </resources>
     <plugins>
+      <plugin>
+        <groupId>org.codehaus.mojo</groupId>
+        <artifactId>build-helper-maven-plugin</artifactId>
+        <version>3.6.0</version>
+        <executions><execution><id>add-common</id><phase>generate-sources</phase><goals><goal>add-source</goal></goals><configuration><sources><source>${project.basedir}/../sentinel-common/src/main/java</source></sources></configuration></execution></executions>
+      </plugin>
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-compiler-plugin</artifactId>

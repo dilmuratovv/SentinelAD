@@ -1,0 +1,3 @@
+[submodule "sentinel-common"]
+	path = sentinel-common
+	url = https://github.com/dilmuratovv/SentinelCommon.git
