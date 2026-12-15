@@ -46,6 +46,9 @@ ledger:
   # What to do with a confirmed duplicate: "remove" deletes the newer copy (a backup is kept, see /sad restore),
   # "flag" only alerts and logs.
   on-duplicate: remove
+  # Worlds where the ledger never removes a copy (arena / minigame worlds that hand out and reset kits all the time):
+  # the item is simply sealed again as the player's own. Example: [pvparena, minigames]
+  ignored-worlds: []
   # A duplicate must still exist this many ticks after it was first seen (filters short-lived states of other plugins).
   confirm-delay-ticks: 40
   # Bursts of clicks/pickups by one player are merged into one scan this many ticks later.

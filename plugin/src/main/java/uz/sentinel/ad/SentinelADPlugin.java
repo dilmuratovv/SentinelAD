@@ -44,6 +44,7 @@ public final class SentinelADPlugin extends JavaPlugin {
         }
 
         saveDefaultConfig();
+        ConfigUpdate.run(this, java.util.Set.of("item-commands"));
         applyConfig();
         if (getCommand("sad") == null) getLogger().warning("Command /sad is missing from plugin.yml.");
 

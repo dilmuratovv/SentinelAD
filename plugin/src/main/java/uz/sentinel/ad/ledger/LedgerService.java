@@ -406,9 +406,14 @@ public final class LedgerService implements Listener {
         actOn(serial, newId, oldId, target, actor, null);
     }
 
+    private boolean ignoredWorld(Player p) {
+        for (String w : plugin.getConfig().getStringList("ledger.ignored-worlds")) if (w.equalsIgnoreCase(p.getWorld().getName())) return true;
+        return false;
+    }
+
     private void actOn(String serial, String newId, String oldId, Sighting target, Player actor, UUID giver) {
         boolean ownHolder = actor != null && newId.equals(Holders.playerId(actor.getUniqueId()));
-        if (giver == null && ownHolder && (actor.getGameMode() == GameMode.CREATIVE || actor.hasPermission(TransferProtection.BYPASS))) {
+        if (giver == null && ownHolder && (actor.getGameMode() == GameMode.CREATIVE || actor.hasPermission(TransferProtection.BYPASS) || ignoredWorld(actor))) {
             if (target.nested()) { suppressed.put(serial, System.currentTimeMillis()); return; }
             if (holders.restamp(newId, serial, target.slot())) { restamped++; return; }
         }
