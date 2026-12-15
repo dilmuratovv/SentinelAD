@@ -1,0 +1,4 @@
+SentinelAD 1.4.0: old configs update themselves, and minigame worlds can be left out of the ledger.
+
+- **Old config files update themselves.** A plugin update never added new sections to an existing `config.yml`, so a new option was silently missing (this is how banned-mod blocking in SentinelGuard stayed off). On start the plugin now copies every section and key the default config has and yours lacks into `config.yml`, with its comments, at the end of its section. Nothing you wrote is changed or removed, the old file is kept once as `config.yml.bak-<version>`, and the log lists what was added.
+- **`ledger.ignored-worlds`** (new, default empty): worlds where the ledger never removes a copy. Arena and minigame worlds hand out and reset kits all the time; in a listed world a seal found twice is simply sealed again as the player's own (it is still logged). Example: `ignored-worlds: [pvparena]`.
