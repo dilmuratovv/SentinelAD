@@ -38,19 +38,16 @@ public final class DupeReporter {
     public void report(UUID playerId, String playerName, DupeType type, int confidence, String detail, boolean test) {
         Finding finding = new Finding(Instant.now(), playerId, playerName, type,
                 Math.max(0, Math.min(100, confidence)), detail, test);
-        if (Bukkit.isPrimaryThread()) {
-            handle(finding);
-        } else if (plugin.isEnabled()) {
-            Bukkit.getScheduler().runTask(plugin, () -> handle(finding));
-        }
+        if (!uz.sentinel.common.Sched.folia() && Bukkit.isPrimaryThread()) handle(finding);
+        else if (plugin.isEnabled()) uz.sentinel.common.Sched.global(plugin, () -> handle(finding));
     }
 
     /** A finding with no player to blame (e.g. a duplicate found in a container). Logged and alerted, no event fired. */
     public void reportUnattributed(DupeType type, int confidence, String detail) {
         Finding finding = new Finding(Instant.now(), new UUID(0, 0), "[world]", type,
                 Math.max(0, Math.min(100, confidence)), detail, false);
-        if (Bukkit.isPrimaryThread()) handle(finding, false);
-        else if (plugin.isEnabled()) Bukkit.getScheduler().runTask(plugin, () -> handle(finding, false));
+        if (!uz.sentinel.common.Sched.folia() && Bukkit.isPrimaryThread()) handle(finding, false);
+        else if (plugin.isEnabled()) uz.sentinel.common.Sched.global(plugin, () -> handle(finding, false));
     }
 
     private void handle(Finding f) { handle(f, true); }
@@ -66,7 +63,7 @@ public final class DupeReporter {
         if (alertConsole.get()) Bukkit.getConsoleSender().sendMessage(message);
         if (alertStaff.get()) {
             for (Player online : Bukkit.getOnlinePlayers()) {
-                if (online.hasPermission("sentinelad.alerts")) online.sendMessage(message);
+                if (online.hasPermission("sentinel.ad.alerts")) online.sendMessage(message);
             }
         }
         if (fireEvent) Bukkit.getPluginManager().callEvent(new DupeFlagEvent(

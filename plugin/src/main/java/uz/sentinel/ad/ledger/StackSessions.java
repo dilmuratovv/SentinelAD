@@ -53,7 +53,7 @@ public final class StackSessions implements Listener {
     private final SentinelADPlugin plugin;
     private final Holders holders;
     private final CommandActivity commands;
-    private final Map<UUID, Session> sessions = new HashMap<>();
+    private final Map<UUID, Session> sessions = new java.util.concurrent.ConcurrentHashMap<>();
     private volatile ChunkAudit audit;
     private volatile CrashJournal journal;
 

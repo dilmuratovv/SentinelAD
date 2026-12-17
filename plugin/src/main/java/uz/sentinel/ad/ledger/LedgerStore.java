@@ -33,7 +33,7 @@ public final class LedgerStore {
      * on the main thread first (a copy of 500,000 entries cost a 30-50 ms tick on every save).
      */
     private final Map<String, Entry> entries = new java.util.concurrent.ConcurrentHashMap<>();
-    private final Map<String, Set<String>> byHolder = new HashMap<>();
+    private final Map<String, Set<String>> byHolder = new java.util.concurrent.ConcurrentHashMap<>();
     private final Map<String, Long> savedWorldTimes = new HashMap<>();
 
     /** World UUID -> world time recorded in the loaded file (empty for files written before 1.2.0). */
@@ -69,7 +69,7 @@ public final class LedgerStore {
             Entry e = entries.get(s.serial());
             if (e == null) {
                 entries.put(s.serial(), new Entry(holder, now));
-                byHolder.computeIfAbsent(holder, k -> new HashSet<>()).add(s.serial());
+                byHolder.computeIfAbsent(holder, k -> java.util.concurrent.ConcurrentHashMap.newKeySet()).add(s.serial());
             } else if (holder.equals(e.holder)) {
                 e.seen = now;
             } else if (e.holder == null) {
@@ -96,7 +96,7 @@ public final class LedgerStore {
         Entry e = entries.get(serial);
         if (e == null) {
             entries.put(serial, new Entry(holder, now));
-            byHolder.computeIfAbsent(holder, k -> new HashSet<>()).add(serial);
+            byHolder.computeIfAbsent(holder, k -> java.util.concurrent.ConcurrentHashMap.newKeySet()).add(serial);
         } else {
             assign(serial, e, holder, now);
         }
@@ -117,7 +117,7 @@ public final class LedgerStore {
         }
         e.holder = holder;
         e.seen = now;
-        byHolder.computeIfAbsent(holder, k -> new HashSet<>()).add(serial);
+        byHolder.computeIfAbsent(holder, k -> java.util.concurrent.ConcurrentHashMap.newKeySet()).add(serial);
     }
 
     /** Drops entries not seen since {@code cutoff}; returns how many. */
@@ -236,7 +236,7 @@ public final class LedgerStore {
                 try { seen = Long.parseLong(p[2]); } catch (NumberFormatException e) { continue; }
                 String holder = p[1].equals("-") ? null : p[1];
                 entries.put(p[0], new Entry(holder, seen));
-                if (holder != null) byHolder.computeIfAbsent(holder, k -> new HashSet<>()).add(p[0]);
+                if (holder != null) byHolder.computeIfAbsent(holder, k -> java.util.concurrent.ConcurrentHashMap.newKeySet()).add(p[0]);
             }
         }
         if (!clean) forgetHolders();

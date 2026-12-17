@@ -1,53 +1,109 @@
 name: SentinelAD
 version: '${project.version}'
 main: uz.sentinel.ad.SentinelADPlugin
-description: Anti-duplication protection for supported Paper servers
+description: Anti-duplication protection for Paper and Folia
 authors: [azicoo]
 website: https://github.com/dilmuratovv/SentinelAD
 api-version: '${sentinel.api}'
+folia-supported: true
 softdepend: [SentinelAC, SentinelGuard, SentinelAX-ray, SentinelAE]
 commands:
   sad:
     description: SentinelAD administration
     aliases: [sentinelad]
-    usage: /sad <help|info|suite|recent|reload|testflag|seal|ledger|inspect|restore>
+    usage: /sad <help|version|reload|suite|recent|testflag|seal|ledger|inspect|restore>
 permissions:
+  sentinel.ad.admin:
+    description: Every AD permission except bypass
+    default: op
+    children:
+      sentinel.ad.help: true
+      sentinel.ad.version: true
+      sentinel.ad.reload: true
+      sentinel.ad.suite: true
+      sentinel.ad.recent: true
+      sentinel.ad.testflag: true
+      sentinel.ad.seal: true
+      sentinel.ad.ledger: true
+      sentinel.ad.inspect: true
+      sentinel.ad.restore: true
+      sentinel.ad.alerts: true
+  sentinel.ad.help:
+    default: op
+  sentinel.ad.version:
+    default: op
+  sentinel.ad.reload:
+    default: op
+  sentinel.ad.suite:
+    default: op
+  sentinel.ad.recent:
+    default: op
+  sentinel.ad.testflag:
+    default: op
+  sentinel.ad.seal:
+    default: op
+  sentinel.ad.ledger:
+    default: op
+  sentinel.ad.inspect:
+    default: op
+  sentinel.ad.restore:
+    default: op
+  sentinel.ad.alerts:
+    description: Receives dupe alerts
+    default: op
+  sentinel.ad.bypass:
+    description: Not checked by SentinelAD transfer protection (give to trusted admins only)
+    default: false
+  # Old names (before 3.0.0) keep working: each grants the new permission.
   sentinelad.admin:
     default: op
     children:
-      sentinelad.seal: true
-      sentinelad.ledger: true
-      sentinelad.inspect: true
-      sentinelad.restore: true
-      sentinelad.alerts: true
-      sentinelad.help: true
-      sentinelad.info: true
-      sentinelad.suite: true
-      sentinelad.recent: true
-      sentinelad.reload: true
-      sentinelad.testflag: true
-  sentinelad.alerts:
-    default: op
+      sentinel.ad.admin: true
   sentinelad.help:
     default: op
-  sentinelad.info:
-    default: op
-  sentinelad.suite:
-    default: op
-  sentinelad.recent:
-    default: op
+    children:
+      sentinel.ad.help: true
   sentinelad.reload:
     default: op
+    children:
+      sentinel.ad.reload: true
+  sentinelad.suite:
+    default: op
+    children:
+      sentinel.ad.suite: true
+  sentinelad.recent:
+    default: op
+    children:
+      sentinel.ad.recent: true
   sentinelad.testflag:
     default: op
+    children:
+      sentinel.ad.testflag: true
   sentinelad.seal:
     default: op
+    children:
+      sentinel.ad.seal: true
   sentinelad.ledger:
     default: op
+    children:
+      sentinel.ad.ledger: true
   sentinelad.inspect:
     default: op
+    children:
+      sentinel.ad.inspect: true
   sentinelad.restore:
     default: op
+    children:
+      sentinel.ad.restore: true
+  sentinelad.alerts:
+    default: op
+    children:
+      sentinel.ad.alerts: true
   sentinelad.bypass:
-    description: Not checked by SentinelAD transfer protection (give to trusted admins only)
     default: false
+    children:
+      sentinel.ad.bypass: true
+  sentinelad.info:
+    default: op
+    children:
+      sentinel.ad.version: true

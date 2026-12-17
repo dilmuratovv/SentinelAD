@@ -50,7 +50,7 @@ public final class OfflineAudit implements Listener {
     private final StackSessions stacks;
     private final CommandActivity commands;
     private final Path file;
-    private final Map<UUID, Snapshot> snapshots = new HashMap<>();
+    private final Map<UUID, Snapshot> snapshots = new java.util.concurrent.ConcurrentHashMap<>();
     private boolean enabled, remove, dirty;
     private int minGain;
     private CrashJournal journal;
@@ -98,7 +98,7 @@ public final class OfflineAudit implements Listener {
             if (journal != null) journal.quitSnapshots().forEach((id, m) -> snapshots.put(id, new Snapshot(m, at)));
         }
         long every = Math.max(10, plugin.getConfig().getLong("ledger.save-interval-seconds", 60)) * 20L;
-        Bukkit.getScheduler().runTaskTimer(plugin, this::save, every, every);
+        uz.sentinel.common.Sched.globalTimer(plugin, this::save, every, every);
         // A reload with players online: they have no quit snapshot to compare, and none is needed.
         for (Player p : Bukkit.getOnlinePlayers()) snapshots.remove(p.getUniqueId());
     }
@@ -171,12 +171,12 @@ public final class OfflineAudit implements Listener {
         if (network != null) {
             Set<String>[] seals = new Set[1];
             Map<String, Integer>[] first = new Map[1];
-            Bukkit.getScheduler().runTaskLater(plugin, () -> {
+            uz.sentinel.common.Sched.globalLater(plugin, () -> {
                 first[0] = count(p);
                 seals[0] = serials(p);
                 network.put(id.toString(), new NetworkStore.Row(serverName, at, Amounts.format(first[0]), String.join(",", seals[0])));
             }, 1L);
-            Bukkit.getScheduler().runTaskLater(plugin, () -> {
+            uz.sentinel.common.Sched.globalLater(plugin, () -> {
                 if (first[0] == null) return;
                 Map<String, Integer> now = count(p), low = new TreeMap<>();
                 first[0].forEach((k, v) -> low.put(k, Math.min(v, now.getOrDefault(k, 0))));
@@ -186,12 +186,12 @@ public final class OfflineAudit implements Listener {
             }, 20L);
             return;
         }
-        Bukkit.getScheduler().runTaskLater(plugin, () -> {
+        uz.sentinel.common.Sched.globalLater(plugin, () -> {
             if (Bukkit.getPlayer(id) != null) return; // already back: nothing to compare
             snapshots.put(id, new Snapshot(count(p), at));
             dirty = true;
         }, 1L);
-        Bukkit.getScheduler().runTaskLater(plugin, () -> {
+        uz.sentinel.common.Sched.globalLater(plugin, () -> {
             Snapshot first = snapshots.get(id);
             if (first == null || Bukkit.getPlayer(id) != null) return;
             Map<String, Integer> now = count(p), low = new TreeMap<>();
@@ -208,7 +208,7 @@ public final class OfflineAudit implements Listener {
         Player p = e.getPlayer();
         if (network != null) {
             // The synced data is not in place yet: wait for the sync plugin, or for the configured delay.
-            if (!syncEvent) Bukkit.getScheduler().runTaskLater(plugin, () -> networkCheck(p, 0), delayTicks);
+            if (!syncEvent) uz.sentinel.common.Sched.entityLater(plugin, p, () -> networkCheck(p, 0), delayTicks);
             return;
         }
         Snapshot before = snapshots.remove(p.getUniqueId());
@@ -222,12 +222,12 @@ public final class OfflineAudit implements Listener {
     private void networkCheck(Player p, int attempt) {
         if (!p.isOnline() || network == null) return;
         UUID id = p.getUniqueId();
-        network.take(id.toString(), result -> Bukkit.getScheduler().runTask(plugin, () -> {
+        network.take(id.toString(), result -> uz.sentinel.common.Sched.entity(plugin, p, () -> {
             NetworkStore.Row row = (NetworkStore.Row) result[0];
             long edit = (Long) result[1];
             if (row == null) {
                 // The server the player left may still be writing it (a fast server switch): ask again.
-                if (attempt < 3) Bukkit.getScheduler().runTaskLater(plugin, () -> networkCheck(p, attempt + 1), 20L);
+                if (attempt < 3) uz.sentinel.common.Sched.entityLater(plugin, p, () -> networkCheck(p, attempt + 1), 20L);
                 return;
             }
             if (!p.isOnline() || exempt(p)) return;

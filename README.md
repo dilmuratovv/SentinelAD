@@ -9,7 +9,7 @@ An anti-duplication plugin by **azicoo** for Paper servers: a global item ledger
 [![Build](https://github.com/dilmuratovv/SentinelAD/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/dilmuratovv/SentinelAD/actions/workflows/build.yml)
 [![Release](https://img.shields.io/github/v/release/dilmuratovv/SentinelAD?color=ec4899&label=release)](https://github.com/dilmuratovv/SentinelAD/releases)
 [![License](https://img.shields.io/badge/license-GPL--3.0-blue.svg)](LICENSE)
-[![Paper](https://img.shields.io/badge/paper-1.21%20%E2%80%93%2026.3-0ea5e9.svg)](#compatibility)
+[![Paper](https://img.shields.io/badge/paper-1.21%20%E2%80%93%2026.4.1-0ea5e9.svg)](#compatibility)
 [![Author](https://img.shields.io/badge/author-azicoo-8b5cf6.svg)](https://github.com/dilmuratovv/SentinelAD)
 
 [Download](https://github.com/dilmuratovv/SentinelAD/releases) · [How it works](#how-it-works) · [Configuration](#configuration) · [Commands](#commands) · [Compatibility](#compatibility)
@@ -22,7 +22,7 @@ An anti-duplication plugin by **azicoo** for Paper servers: a global item ledger
 
 Dupe exploits come and go with every Minecraft and plugin update. SentinelAD does not chase individual exploits: it watches the **result**. Every unstackable item gets a unique seal, the plugin remembers where each seal is, and when the same seal shows up in two places at once the new copy is removed and the original stays.
 
-**One JAR for every supported Paper version** (1.21 to 26.3). Players can join with any client version through ViaVersion/ViaBackwards; everything happens on the server.
+**One JAR for every supported Paper version** (1.21 to 26.4.1; Folia and Leaf too). Players can join with any client version through ViaVersion/ViaBackwards; everything happens on the server.
 
 It is part of the [Sentinel suite](#sentinel-suite).
 
@@ -67,7 +67,7 @@ Every unstackable item gets a serial stored in its `custom_data` the first time 
 
 When a serial is found in a second holder, SentinelAD checks both places live. If the old place no longer holds it, the item simply moved. If both still hold it after `confirm-delay-ticks` (2 s by default, so short-lived states of other plugins pass), it is a duplicate: the **newer copy is removed** and saved to `plugins/SentinelAD/removed/`.
 
-- Creative players and players with `sentinelad.bypass` are never stripped; their copy just gets a new serial.
+- Creative players and players with `sentinel.ad.bypass` are never stripped; their copy just gets a new serial.
 - If the other place cannot be checked (offline player, unloaded chunk), nothing is removed — only a 60% alert.
 
 ### 2. Stackable items
@@ -80,7 +80,7 @@ Plugins can create items or copies of sealed items through commands, which looks
 
 - **1.3:** a player's command counts only when it exists and the player may run it. Typing `/i` on a server without such a command, or without permission, excuses nothing.
 - A player's own command excuses at most **one** finding per `player-trust-cooldown-minutes`, so spamming `/kit` cannot switch removal off. The copy is checked again later and removed if it is still a duplicate.
-- Console, RCON, command blocks and staff (op or `sentinelad.bypass`) are trusted, but **only for the players the command names** (1.3): a vote plugin running `give Alice ...` does not hide Bob's dupe. A selector (`@a`) or a rollback tool (`/co rollback`, `/restoreinv`...) excuses everyone. A copy made that way is re-sealed as an item of its own.
+- Console, RCON, command blocks and staff (op or `sentinel.ad.bypass`) are trusted, but **only for the players the command names** (1.3): a vote plugin running `give Alice ...` does not hide Bob's dupe. A selector (`@a`) or a rollback tool (`/co rollback`, `/restoreinv`...) excuses everyone. A copy made that way is re-sealed as an item of its own.
 
 Add your own kit and clone commands to `item-commands.commands`.
 
@@ -93,7 +93,7 @@ Add your own kit and clone commands to `item-commands.commands`.
 1. Download `SentinelAD-<version>-paper.jar` from [Releases](https://github.com/dilmuratovv/SentinelAD/releases).
 2. Put it in `plugins/` and restart.
 
-Everything is on by default. Staff with `sentinelad.alerts` (op) see alerts in chat; every finding is also logged to `plugins/SentinelAD/logs/`.
+Everything is on by default. Staff with `sentinel.ad.alerts` (op) see alerts in chat; every finding is also logged to `plugins/SentinelAD/logs/`.
 
 ## Configuration
 
@@ -113,20 +113,20 @@ Everything is on by default. Staff with `sentinelad.alerts` (op) see alerts in c
 
 ## Commands
 
-**Main command:** `/sad` (alias `/sentinelad`)
+**Main command:** `/sad` (alias `/sentinelad`). Since 3.0.0 every permission is `sentinel.ad.<action>`; the old `sentinelad.*` names still work.
 
 | Command | Purpose | Permission |
 |---|---|---|
-| `/sad info` · `suite` · `help` | Status, other Sentinel plugins, help. | `sentinelad.info` · `.suite` · `.help` |
-| `/sad inspect` | Where the held item's seal was last seen. | `sentinelad.inspect` |
-| `/sad seal` | Seal the held item manually. | `sentinelad.seal` |
-| `/sad ledger [stats\|reset]` | Ledger statistics, or forget all locations. | `sentinelad.ledger` |
-| `/sad restore <id>` | Give back an item SentinelAD removed. | `sentinelad.restore` |
-| `/sad recent [n]` | Latest findings. | `sentinelad.recent` |
-| `/sad reload` | Reload `config.yml`. | `sentinelad.reload` |
-| `/sad testflag <player>` | Send a test alert (never punishes). | `sentinelad.testflag` |
+| `/sad version` · `suite` · `help` | Version and live numbers, other Sentinel plugins, help. | `sentinel.ad.version` · `.suite` · `.help` |
+| `/sad inspect` | Where the held item's seal was last seen. | `sentinel.ad.inspect` |
+| `/sad seal` | Seal the held item manually. | `sentinel.ad.seal` |
+| `/sad ledger [stats\|reset]` | Ledger statistics, or forget all locations. | `sentinel.ad.ledger` |
+| `/sad restore <id>` | Give back an item SentinelAD removed. | `sentinel.ad.restore` |
+| `/sad recent [n]` | Latest findings. | `sentinel.ad.recent` |
+| `/sad reload` | Reload `config.yml`. | `sentinel.ad.reload` |
+| `/sad testflag <player>` | Send a test alert (never punishes). | `sentinel.ad.testflag` |
 
-`sentinelad.admin` (op) grants all of the above. `sentinelad.bypass` exempts a player from blocks and removals (nobody has it by default).
+`sentinel.ad.admin` (op) grants all of the above. `sentinel.ad.bypass` exempts a player from blocks and removals (nobody has it by default).
 
 ## API
 
@@ -136,7 +136,7 @@ Everything is on by default. Staff with `sentinelad.alerts` (op) see alerts in c
 
 | Platform | File | Supported versions | Java |
 |---|---|---|---|
-| **Paper** | `SentinelAD-<version>-paper.jar` | 1.21 – 1.21.11, 26.1.1, 26.1.2, 26.2, 26.3 | 21 on 1.21.x, 25 on 26.x |
+| **Paper** | `SentinelAD-<version>-paper.jar` | 1.21 – 1.21.11, 26.1.1, 26.1.2, 26.2, 26.3, 26.4, 26.4.1 (also Folia, Leaf) | 21 on 1.21.x, 25 on 26.x |
 
 The JAR is compiled against the oldest supported API (Paper 1.21); every class and method it uses was checked to exist on each supported version. Tested on real Paper servers with ViaVersion/ViaBackwards and clients from 1.9.4 to 26.1. Other forks, Folia and Paper before 1.21 are not supported; 1.8 clients through ViaRewind are not tested.
 

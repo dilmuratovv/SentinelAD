@@ -80,14 +80,14 @@ public final class CrashJournal implements Listener {
     private BufferedWriter out;
     private boolean enabled, remove;
     /** Replayed after a crash: container block id -> journal state. */
-    private final Map<String, Place> containers = new HashMap<>();
+    private final Map<String, Place> containers = new java.util.concurrent.ConcurrentHashMap<>();
     /** Replayed after a crash: picked-up item entity id -> journal state. */
-    private final Map<UUID, Place> items = new HashMap<>();
+    private final Map<UUID, Place> items = new java.util.concurrent.ConcurrentHashMap<>();
     /** Containers touched by a journaled take in this run (hopper activity marks them). */
-    private final Set<String> journaled = new HashSet<>();
+    private final Set<String> journaled = java.util.concurrent.ConcurrentHashMap.newKeySet();
     /** Surplus to take back from a player when they join (their chest was already fixed... or not loaded). */
-    private final Map<UUID, Map<String, Integer>> owed = new HashMap<>();
-    private final Map<UUID, Map<String, Integer>> quits = new HashMap<>();
+    private final Map<UUID, Map<String, Integer>> owed = new java.util.concurrent.ConcurrentHashMap<>();
+    private final Map<UUID, Map<String, Integer>> quits = new java.util.concurrent.ConcurrentHashMap<>();
     private long found;
 
     public CrashJournal(SentinelADPlugin plugin, StackSessions stacks) {
@@ -122,7 +122,7 @@ public final class CrashJournal implements Listener {
         } catch (IOException ex) {
             plugin.getLogger().log(Level.WARNING, "Could not open journal.log: " + ex.getMessage());
         }
-        Bukkit.getScheduler().runTaskTimer(plugin, this::compact, 20L * 60 * 30, 20L * 60 * 30);
+        uz.sentinel.common.Sched.globalTimer(plugin, this::compact, 20L * 60 * 30, 20L * 60 * 30);
         if (!containers.isEmpty() || !items.isEmpty()) {
             plugin.getLogger().warning("The server did not shut down cleanly: checking " + containers.size() + " containers and "
                     + items.size() + " ground items from the crash journal for rolled-back items.");
@@ -366,8 +366,8 @@ public final class CrashJournal implements Listener {
         }
     }
 
-    private final Map<UUID, Map<String, Integer>> owedBefore = new HashMap<>();
-    private final Map<UUID, String> owedWhere = new HashMap<>();
+    private final Map<UUID, Map<String, Integer>> owedBefore = new java.util.concurrent.ConcurrentHashMap<>();
+    private final Map<UUID, String> owedWhere = new java.util.concurrent.ConcurrentHashMap<>();
 
     /** After the other plugins' join handling of {@link OfflineAudit} (LOWEST) but still before rewards. */
     @EventHandler(priority = EventPriority.LOW) public void join(PlayerJoinEvent e) {

@@ -30,7 +30,7 @@ import uz.sentinel.ad.protection.TransferProtection;
  * command, or without permission, excuses nothing.</li>
  * <li>A player's own command explains at most one finding per {@code trust-cooldown}, so spamming /kit cannot keep
  * removal off.</li>
- * <li>Console, RCON and command blocks, and staff (op or sentinelad.bypass), are trusted without that limit, but only
+ * <li>Console, RCON and command blocks, and staff (op or sentinel.ad.bypass), are trusted without that limit, but only
  * for the players named in the command; a command naming nobody (or a selector such as @a, or a rollback tool)
  * explains findings about everyone. A vote or crate plugin running "give Alice ..." from the console therefore does
  * not hide a dupe by Bob.</li>
@@ -47,12 +47,12 @@ public final class CommandActivity implements Listener {
     /** Who ran a command and how far they are trusted. */
     public enum Access { NONE, PLAYER, STAFF }
 
-    private final Map<UUID, Long> playerCommand = new HashMap<>();
-    private final Map<UUID, Long> trustedCommand = new HashMap<>();
-    private final Map<UUID, Long> lastExplained = new HashMap<>();
+    private final Map<UUID, Long> playerCommand = new java.util.concurrent.ConcurrentHashMap<>();
+    private final Map<UUID, Long> trustedCommand = new java.util.concurrent.ConcurrentHashMap<>();
+    private final Map<UUID, Long> lastExplained = new java.util.concurrent.ConcurrentHashMap<>();
     private long globalCommand = Long.MIN_VALUE;
     /** Last time a trusted (console/staff) item command named each player; kept for weeks (offline edits). */
-    private final Map<UUID, Long> namedAt = new HashMap<>();
+    private final Map<UUID, Long> namedAt = new java.util.concurrent.ConcurrentHashMap<>();
     private Set<String> commands = new HashSet<>(DEFAULT_COMMANDS);
     private long windowMillis = 10_000;
     private long trustCooldownMillis = 10 * 60_000L;
@@ -154,7 +154,7 @@ public final class CommandActivity implements Listener {
     /** Called whenever a trusted command names a player (shared with other servers by the network store). */
     public void onNamed(java.util.function.Consumer<UUID> listener) { this.onNamed = listener; }
 
-    private void named(UUID id, long now) { namedAt.put(id, now); onNamed.accept(id); }
+    private void named(UUID id, long now) { if (id == null) return; namedAt.put(id, now); onNamed.accept(id); }
 
     /** Name -> UUID of players who have played here (cached by the server); null in tests. */
     public void offlineResolver(Function<String, UUID> resolver) { this.offlineResolver = resolver; }
@@ -166,7 +166,7 @@ public final class CommandActivity implements Listener {
     public boolean namedSince(UUID player, long since, long now) {
         if (!enabled) return false;
         if (globalCommand != Long.MIN_VALUE && globalCommand >= since) return true;
-        Long t = namedAt.get(player);
+        Long t = player == null ? null : namedAt.get(player);
         return t != null && t >= since;
     }
 

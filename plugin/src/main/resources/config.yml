@@ -1,10 +1,22 @@
 # SentinelAD configuration
+# Config layout version: used to move an old file to the new layout automatically. Do not change it.
+config-version: 3
+# Extra log lines for troubleshooting.
+debug: false
 
+# Messages shared by every Sentinel plugin. & colour codes; %label% is the command as typed.
 messages:
   prefix: "&8[&bSentinelAD&8]&r "
+  no-permission: "&cBuning uchun ruxsatingiz yo'q."
+  reloaded: "&aSozlamalar qayta yuklandi &7(%ms% ms)."
+  reload-failed: "&cQayta yuklab bo'lmadi: &f%error%"
+  unknown-command: "&cNoma'lum buyruq. &7/%label% help"
+  player-only: "&cBu buyruqni faqat o'yinchi ishlata oladi."
+  player-not-found: "&cO'yinchi topilmadi."
+  usage: "&7Foydalanish: &f/%label% %usage%"
 
 alerts:
-  # Notify online staff (permission: sentinelad.alerts) when a dupe is flagged.
+  # Notify online staff (permission: sentinel.ad.alerts) when a dupe is flagged.
   staff: true
   # Also print every flag to the server console.
   console: true
@@ -22,7 +34,7 @@ suite:
   recommend-companions: true
 
 protection:
-  # Players with sentinelad.bypass are never blocked by the checks below.
+  # Players with sentinel.ad.bypass are never blocked by the checks below.
   # Reject a sealed item (see /sad seal) when another copy of the same serial is nearby.
   sealed-duplicates: true
   # Stop an open shulker box from being broken or blown up (items could stay in the open view).

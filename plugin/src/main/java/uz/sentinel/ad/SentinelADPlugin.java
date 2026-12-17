@@ -3,7 +3,6 @@ package uz.sentinel.ad;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import org.bukkit.Bukkit;
-import org.bukkit.command.PluginCommand;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.plugin.java.JavaPlugin;
 import uz.sentinel.ad.ledger.CommandActivity;
@@ -18,12 +17,16 @@ import uz.sentinel.ad.diagnostics.DupeReporter;
 import uz.sentinel.ad.diagnostics.RecentFindings;
 import uz.sentinel.ad.suite.SuiteCompanion;
 import uz.sentinel.ad.suite.SuiteManager;
+import uz.sentinel.common.Msg;
+import uz.sentinel.common.Sched;
+import uz.sentinel.common.config.ConfigMigration;
 
 public final class SentinelADPlugin extends JavaPlugin {
     private final RecentFindings recent = new RecentFindings(200);
     private final SuiteManager suite = new SuiteManager();
     private volatile AuditLog auditLog;
-    private volatile String prefix = "";
+    private final Msg msg = new Msg("SentinelAD");
+    private volatile boolean debug;
     private volatile boolean alertStaff = true;
     private volatile boolean alertConsole = true;
     private DupeReporter reporter;
@@ -43,12 +46,10 @@ public final class SentinelADPlugin extends JavaPlugin {
             return;
         }
 
-        saveDefaultConfig();
-        uz.sentinel.common.config.ConfigUpdate.run(this, java.util.Set.of("item-commands"));
+        ConfigMigration.run(this, java.util.Map.of(), java.util.Set.of("item-commands"));
         applyConfig();
-        if (getCommand("sad") == null) getLogger().warning("Command /sad is missing from plugin.yml.");
 
-        reporter = new DupeReporter(this, recent, () -> auditLog, () -> prefix, () -> alertStaff, () -> alertConsole);
+        reporter = new DupeReporter(this, recent, () -> auditLog, msg::prefix, () -> alertStaff, () -> alertConsole);
 
         seal = new Seal(this);
         getServer().getPluginManager().registerEvents(new TransferProtection(this, seal), this);
@@ -81,17 +82,12 @@ public final class SentinelADPlugin extends JavaPlugin {
         getServer().getPluginManager().registerEvents(offline, this);
         getServer().getPluginManager().registerEvents(journal, this);
         // Old logs are otherwise only pruned at startup, which a long-running server never reaches.
-        getServer().getScheduler().runTaskTimerAsynchronously(this, () -> {
+        Sched.asyncTimer(this, () -> {
             AuditLog log = auditLog;
             if (log != null) log.cleanup(getConfig().getInt("logging.retention-days", 30));
         }, 20L * 60 * 60, 20L * 60 * 60 * 6);
 
-        PluginCommand command = getCommand("sad");
-        if (command != null) {
-            SadCommand handler = new SadCommand(this);
-            command.setExecutor(handler);
-            command.setTabCompleter(handler);
-        }
+        SadCommand.create(this).register("sad");
 
         getLogger().info("SentinelAD " + getPluginMeta().getVersion() + " enabled on Minecraft " + version + ".");
         for (String setting : uz.sentinel.ad.diagnostics.PaperExploitAudit.check(new java.io.File("."))) {
@@ -110,6 +106,7 @@ public final class SentinelADPlugin extends JavaPlugin {
         AuditLog log = auditLog;
         auditLog = null;
         if (log != null) log.close();
+        Sched.cancelAll(this);
     }
 
     /** Re-reads config.yml. Called on enable and by {@code /sad reload}. */
@@ -129,7 +126,8 @@ public final class SentinelADPlugin extends JavaPlugin {
         if (bundled != null) {
             getConfig().setDefaults(YamlConfiguration.loadConfiguration(new InputStreamReader(bundled, StandardCharsets.UTF_8)));
         }
-        prefix = getConfig().getString("messages.prefix", "&8[&bSentinelAD&8]&r ");
+        msg.load(getConfig().getConfigurationSection("messages"));
+        debug = getConfig().getBoolean("debug", false);
         alertStaff = getConfig().getBoolean("alerts.staff", true);
         alertConsole = getConfig().getBoolean("alerts.console", true);
 
@@ -161,5 +159,7 @@ public final class SentinelADPlugin extends JavaPlugin {
     public LedgerService ledger() { return ledger; }
     public uz.sentinel.ad.ledger.ChunkAudit chunks() { return chunks; }
     public long droppedLogLines() { AuditLog log = auditLog; return log == null ? 0 : log.dropped(); }
-    public String prefix() { return prefix; }
+    public String prefix() { return msg.prefix(); }
+    public Msg msg() { return msg; }
+    public boolean debug() { return debug; }
 }

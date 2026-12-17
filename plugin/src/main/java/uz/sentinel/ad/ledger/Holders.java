@@ -227,22 +227,33 @@ public final class Holders {
      */
     public Scan resolve(String id) { return resolve(id, false); }
 
+    /**
+     * Folia: a holder owned by another region thread cannot be read from here; it counts as "not loaded", so the
+     * ledger checks it again when its own thread scans it. Always true on Paper.
+     */
+    private static boolean owned(Entity e) { return !uz.sentinel.common.Sched.folia() || Bukkit.isOwnedByCurrentRegion(e); }
+
+    private static boolean owned(World w, int cx, int cz) {
+        return !uz.sentinel.common.Sched.folia() || Bukkit.isOwnedByCurrentRegion(w, cx, cz);
+    }
+
     /** Like {@link #resolve(String)}; with {@code stamp} unsealed unstackable items get a seal on the way. */
     public Scan resolve(String id, boolean stamp) {
         try {
             String[] p = id.split(":");
             switch (p[0]) {
-                case "P": { Player pl = Bukkit.getPlayer(UUID.fromString(p[1])); return pl == null ? null : player(pl, stamp); }
-                case "N": { Player pl = Bukkit.getPlayer(UUID.fromString(p[1])); return pl == null ? null : ender(pl, stamp); }
+                case "P": { Player pl = Bukkit.getPlayer(UUID.fromString(p[1])); return pl == null || !owned(pl) ? null : player(pl, stamp); }
+                case "N": { Player pl = Bukkit.getPlayer(UUID.fromString(p[1])); return pl == null || !owned(pl) ? null : ender(pl, stamp); }
                 case "B": {
                     World w = Bukkit.getWorld(UUID.fromString(p[1]));
                     int x = Integer.parseInt(p[2]), y = Integer.parseInt(p[3]), z = Integer.parseInt(p[4]);
-                    if (w == null || !w.isChunkLoaded(x >> 4, z >> 4)) return null;
+                    if (w == null || !owned(w, x >> 4, z >> 4) || !w.isChunkLoaded(x >> 4, z >> 4)) return null;
                     return block(w.getBlockAt(x, y, z), stamp);
                 }
                 case "X": {
                     Entity e = Bukkit.getEntity(UUID.fromString(p[1]));
                     if (e == null || !e.isValid()) return new Scan(id, List.of());
+                    if (!owned(e)) return null;
                     return entity(e, stamp);
                 }
                 default: return null;
@@ -260,7 +271,7 @@ public final class Holders {
             switch (p[0]) {
                 case "P": {
                     Player pl = Bukkit.getPlayer(UUID.fromString(p[1]));
-                    if (pl == null) return null;
+                    if (pl == null || !owned(pl)) return null;
                     if (slot == -1) return new Ref() {
                         public ItemStack get() { return pl.getItemOnCursor(); }
                         public void set(ItemStack i) { pl.setItemOnCursor(i); }

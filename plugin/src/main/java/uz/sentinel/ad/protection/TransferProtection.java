@@ -32,13 +32,13 @@ import uz.sentinel.ad.api.DupeType;
 
 /** Reject the transaction before Bukkit transfers ownership. Never remove or rewrite an item. */
 public final class TransferProtection implements Listener {
-    public static final String BYPASS = "sentinelad.bypass";
+    public static final String BYPASS = "sentinel.ad.bypass";
 
     private final SentinelADPlugin plugin;
     private final Seal seal;
     // Main-thread only. Cooldowns stop one client from flooding staff and the log.
-    private final Map<UUID, Long> duplicateReports = new HashMap<>();
-    private final Map<UUID, Long> oversizeReports = new HashMap<>();
+    private final Map<UUID, Long> duplicateReports = new java.util.concurrent.ConcurrentHashMap<>();
+    private final Map<UUID, Long> oversizeReports = new java.util.concurrent.ConcurrentHashMap<>();
 
     public TransferProtection(SentinelADPlugin plugin, Seal seal) {
         this.plugin = plugin;

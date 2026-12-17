@@ -60,9 +60,9 @@ public final class ChunkAudit implements Listener {
     private final CommandActivity commands;
     private final Path file;
     /** Chunk key -> counts recorded at unload. Removed once the chunk is loaded and checked. */
-    private final Map<String, Record> unloaded = new HashMap<>();
+    private final Map<String, Record> unloaded = new java.util.concurrent.ConcurrentHashMap<>();
     /** Chunk key -> players who took watched items out of the loaded chunk (moved into the record on unload). */
-    private final Map<String, Map<UUID, Long>> takers = new HashMap<>();
+    private final Map<String, Map<UUID, Long>> takers = new java.util.concurrent.ConcurrentHashMap<>();
     private boolean enabled, dirty, remove, started, forgotten;
     private int minGain;
     private long found;
@@ -92,7 +92,7 @@ public final class ChunkAudit implements Listener {
         else if (cleanShutdown) load();
         else if (Files.exists(file)) plugin.getLogger().info("Chunk rollback guard: last shutdown was not clean, saved chunk counts are not used.");
         long every = Math.max(10, plugin.getConfig().getLong("ledger.save-interval-seconds", 60)) * 20L;
-        Bukkit.getScheduler().runTaskTimer(plugin, this::save, every, every);
+        uz.sentinel.common.Sched.globalTimer(plugin, this::save, every, every);
         // Worlds load before plugins: check the chunks that are already there.
         for (World w : Bukkit.getWorlds()) for (Chunk c : w.getLoadedChunks()) scheduleCheck(c, 0);
     }
@@ -186,7 +186,7 @@ public final class ChunkAudit implements Listener {
 
     private void scheduleCheck(Chunk c, int attempt) {
         if (!unloaded.containsKey(key(c))) return;
-        Bukkit.getScheduler().runTaskLater(plugin, () -> check(c, attempt), attempt == 0 ? 1 : 2);
+        uz.sentinel.common.Sched.regionLater(plugin, c.getWorld(), c.getX(), c.getZ(), () -> check(c, attempt), attempt == 0 ? 1 : 2);
     }
 
     private void check(Chunk c, int attempt) {
@@ -194,7 +194,7 @@ public final class ChunkAudit implements Listener {
         Record r = unloaded.get(k);
         if (r == null || !c.isLoaded()) return;
         if (!c.isEntitiesLoaded() && attempt < 50) { // entities load a little after the blocks
-            Bukkit.getScheduler().runTaskLater(plugin, () -> check(c, attempt + 1), 2);
+            uz.sentinel.common.Sched.regionLater(plugin, c.getWorld(), c.getX(), c.getZ(), () -> check(c, attempt + 1), 2);
             return;
         }
         unloaded.remove(k);

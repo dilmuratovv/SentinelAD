@@ -4,7 +4,7 @@
   <parent>
     <groupId>uz.sentinel.ad</groupId>
     <artifactId>sentinelad-parent</artifactId>
-    <version>1.4.1</version>
+    <version>3.0.0</version>
     <relativePath>../pom.xml</relativePath>
   </parent>
   <artifactId>SentinelAD</artifactId>
@@ -16,7 +16,7 @@
     <!-- One JAR for every supported Paper version: compiled against the oldest API (1.21, Java 21 bytecode). -->
     <maven.compiler.release>21</maven.compiler.release>
     <sentinel.api>1.21</sentinel.api>
-    <sentinel.range>1.21-26.3</sentinel.range>
+    <sentinel.range>1.21-26.4</sentinel.range>
     <paper.version>1.21-R0.1-SNAPSHOT</paper.version>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <project.build.outputTimestamp>2026-11-15T00:00:00Z</project.build.outputTimestamp>

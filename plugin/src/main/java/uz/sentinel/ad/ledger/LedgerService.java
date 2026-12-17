@@ -1,5 +1,7 @@
 package uz.sentinel.ad.ledger;
 
+import uz.sentinel.common.Sched;
+
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -85,17 +87,18 @@ public final class LedgerService implements Listener {
     /** Busy holders (a player clicking) wait here a few ticks so one burst of clicks costs one scan. */
     private final LinkedHashMap<String, Long> delayed = new LinkedHashMap<>();
     private long tick;
-    private final Set<String> pending = new HashSet<>();
-    private final Map<String, Long> suppressed = new HashMap<>();
-    private final Map<String, UUID> toucher = new HashMap<>();
+    private volatile long budgetNanos = 2_000_000L, debounceTicks = 10;
+    private final Set<String> pending = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private final Map<String, Long> suppressed = new java.util.concurrent.ConcurrentHashMap<>();
+    private final Map<String, UUID> toucher = new java.util.concurrent.ConcurrentHashMap<>();
     /** Serial -> who threw it on the ground for another player to pick up (trades), so a buyer is not blamed. */
-    private final Map<String, Handover> handovers = new HashMap<>();
+    private final Map<String, Handover> handovers = new java.util.concurrent.ConcurrentHashMap<>();
     /** Serial -> when an unverifiable possible duplicate was last reported (alert cooldown, not a suppression). */
-    private final Map<String, Long> unverifiedReported = new HashMap<>();
+    private final Map<String, Long> unverifiedReported = new java.util.concurrent.ConcurrentHashMap<>();
 
     private record Handover(UUID from, long at) {}
     /** Block position "world:x:y:z" -> seal of the shulker box placed there (also read back on chunk load). */
-    private final Map<String, String> placedSeals = new HashMap<>();
+    private final Map<String, String> placedSeals = new java.util.concurrent.ConcurrentHashMap<>();
 
     private static String pos(org.bukkit.World w, int x, int y, int z) { return w.getUID() + ":" + x + ":" + y + ":" + z; }
     private static final long HANDOVER_MS = 30 * 60 * 1000L;
@@ -142,18 +145,19 @@ public final class LedgerService implements Listener {
         } catch (IOException e) {
             plugin.getLogger().log(Level.WARNING, "Could not write ledger.dat: " + e.getMessage());
         }
-        var scheduler = Bukkit.getScheduler();
-        scheduler.runTaskTimer(plugin, this::drain, 1L, 1L);
-        scheduler.runTaskTimer(plugin, this::rescanPlayers, 40L, 40L);
+        Sched.globalTimer(plugin, this::drain, 1L, 1L);
+        Sched.globalTimer(plugin, this::rescanPlayers, 40L, 40L);
         long saveTicks = Math.max(10, plugin.getConfig().getLong("ledger.save-interval-seconds", 60)) * 20L;
-        scheduler.runTaskTimer(plugin, this::saveAsync, saveTicks, saveTicks);
-        scheduler.runTaskTimer(plugin, this::prune, 20L * 60 * 10, 20L * 60 * 60);
+        Sched.globalTimer(plugin, this::saveAsync, saveTicks, saveTicks);
+        Sched.globalTimer(plugin, this::prune, 20L * 60 * 10, 20L * 60 * 60);
         for (Player p : Bukkit.getOnlinePlayers()) { enqueuePlayer(p); enqueueEnder(p); }
         for (var world : Bukkit.getWorlds()) for (Chunk c : world.getLoadedChunks()) enqueueChunk(c);
     }
 
     public void applyConfig() {
         enabled = plugin.getConfig().getBoolean("ledger.enabled", true);
+        budgetNanos = Math.max(1, plugin.getConfig().getLong("ledger.scan-budget-ms", 2)) * 1_000_000L;
+        debounceTicks = Math.max(1, plugin.getConfig().getLong("ledger.click-debounce-ticks", 10));
         commands.configure(plugin.getConfig().getConfigurationSection("item-commands"));
         scanner.configure(plugin.getConfig());
         holders.stampContainers(plugin.getConfig().getBoolean("ledger.auto-seal-containers", true));
@@ -206,7 +210,7 @@ public final class LedgerService implements Listener {
         dirty = false;
         // Nothing is copied on the main thread: the background task walks the (concurrent) ledger itself.
         Map<String, Long> times = worldTimes();
-        Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> {
+        Sched.async(plugin, () -> {
             synchronized (saveLock) {
                 // A background save that was still waiting when the server stopped must not overwrite the clean
                 // shutdown file with a "running" one (the next start would then rebuild every item location).
@@ -237,14 +241,18 @@ public final class LedgerService implements Listener {
     // ------------------------------------------------------------------ queue
 
     private void enqueue(String id) {
-        delayed.remove(id);
-        queue.putIfAbsent(id, () -> holders.resolve(id, true));
+        synchronized (queue) {
+            delayed.remove(id);
+            queue.putIfAbsent(id, () -> holders.resolve(id, true));
+        }
     }
 
     /** Like {@link #enqueue} but coalesces a burst of events into one scan a few ticks later. */
     private void enqueueSoon(String id) {
-        if (queue.containsKey(id) || delayed.containsKey(id)) return;
-        delayed.put(id, tick + Math.max(1, plugin.getConfig().getLong("ledger.click-debounce-ticks", 10)));
+        synchronized (queue) {
+            if (queue.containsKey(id) || delayed.containsKey(id)) return;
+            delayed.put(id, tick + debounceTicks);
+        }
     }
 
     private void enqueuePlayer(Player p) { enqueue(Holders.playerId(p.getUniqueId())); }
@@ -281,29 +289,68 @@ public final class LedgerService implements Listener {
     }
 
     private void drain() {
-        tick++;
-        if (!delayed.isEmpty()) {
-            Iterator<Map.Entry<String, Long>> d = delayed.entrySet().iterator();
-            while (d.hasNext()) {
-                Map.Entry<String, Long> e = d.next();
-                if (e.getValue() <= tick) { d.remove(); queue.putIfAbsent(e.getKey(), () -> holders.resolve(e.getKey(), true)); }
+        List<String> batch = new java.util.ArrayList<>();
+        synchronized (queue) {
+            tick++;
+            if (!delayed.isEmpty()) {
+                Iterator<Map.Entry<String, Long>> d = delayed.entrySet().iterator();
+                while (d.hasNext()) {
+                    Map.Entry<String, Long> e = d.next();
+                    if (e.getValue() <= tick) { d.remove(); queue.putIfAbsent(e.getKey(), () -> holders.resolve(e.getKey(), true)); }
+                }
+            }
+            if (!enabled || queue.isEmpty()) return;
+            if (Sched.folia()) { // each holder is scanned on the thread that owns it; the ledger itself is shared
+                Iterator<String> it = queue.keySet().iterator();
+                for (int n = 0; n < 400 && it.hasNext(); n++) { batch.add(it.next()); it.remove(); }
             }
         }
-        if (!enabled || queue.isEmpty()) return;
-        long budget = Math.max(1, plugin.getConfig().getLong("ledger.scan-budget-ms", 2)) * 1_000_000L;
+        if (Sched.folia()) {
+            for (String id : batch) onOwner(id, 1, () -> scan(() -> holders.resolve(id, true)));
+            return;
+        }
         long start = System.nanoTime();
         int limit = 400;
-        while (limit-- > 0 && System.nanoTime() - start < budget) {
-            // A fresh iterator per task: processing a scan can queue further scans, which would break a live one.
-            Iterator<Map.Entry<String, Supplier<Scan>>> it = queue.entrySet().iterator();
-            if (!it.hasNext()) break;
-            Supplier<Scan> task = it.next().getValue();
-            it.remove();
-            try {
-                process(task.get());
-            } catch (RuntimeException e) {
-                plugin.getLogger().log(Level.WARNING, "Ledger scan failed: " + e);
+        while (limit-- > 0 && System.nanoTime() - start < budgetNanos) {
+            Supplier<Scan> task;
+            synchronized (queue) {
+                // A fresh iterator per task: processing a scan can queue further scans, which would break a live one.
+                Iterator<Map.Entry<String, Supplier<Scan>>> it = queue.entrySet().iterator();
+                if (!it.hasNext()) break;
+                task = it.next().getValue();
+                it.remove();
             }
+            scan(task);
+        }
+    }
+
+    private void scan(Supplier<Scan> task) {
+        try {
+            process(task.get());
+        } catch (RuntimeException e) {
+            plugin.getLogger().log(Level.WARNING, "Ledger scan failed: " + e);
+        }
+    }
+
+    /**
+     * Runs {@code r} after {@code delay} ticks on the thread that owns the holder (Folia: the player's or entity's
+     * scheduler, the region of a block); on Paper simply on the main thread.
+     */
+    private void onOwner(String id, long delay, Runnable r) {
+        if (!Sched.folia()) { Sched.globalLater(plugin, r, delay); return; }
+        try {
+            String[] p = id.split(":");
+            switch (p[0]) {
+                case "P", "N" -> { Player pl = Bukkit.getPlayer(UUID.fromString(p[1])); if (pl != null) Sched.entityLater(plugin, pl, r, delay); }
+                case "X" -> { Entity en = Bukkit.getEntity(UUID.fromString(p[1])); if (en != null) Sched.entityLater(plugin, en, r, delay); }
+                case "B" -> {
+                    org.bukkit.World w = Bukkit.getWorld(UUID.fromString(p[1]));
+                    if (w != null) Sched.regionLater(plugin, w, Integer.parseInt(p[2]) >> 4, Integer.parseInt(p[4]) >> 4, r, delay);
+                }
+                default -> { }
+            }
+        } catch (RuntimeException e) {
+            plugin.getLogger().log(Level.FINE, "Cannot schedule a ledger check for " + id, e);
         }
     }
 
@@ -312,11 +359,11 @@ public final class LedgerService implements Listener {
         for (Player p : Bukkit.getOnlinePlayers()) enqueuePlayer(p);
     }
 
-    public int queued() { return queue.size(); }
+    public int queued() { synchronized (queue) { return queue.size(); } }
 
     // ------------------------------------------------------------------ core
 
-    private void process(Scan scan) {
+    private synchronized void process(Scan scan) {
         if (scan == null || !enabled) return;
         scans++;
         long now = System.currentTimeMillis();
@@ -355,10 +402,10 @@ public final class LedgerService implements Listener {
         conflicts++;
         pending.add(key);
         long delay = Math.max(0, plugin.getConfig().getLong("ledger.confirm-delay-ticks", 40));
-        Bukkit.getScheduler().runTaskLater(plugin, () -> {
+        onOwner(scan.id(), Math.max(1, delay), () -> {
             pending.remove(key);
             confirm(c.serial(), scan.id(), c.previous());
-        }, delay);
+        });
     }
 
     private void confirm(String serial, String newId, String oldId) {
@@ -580,7 +627,7 @@ public final class LedgerService implements Listener {
         } else if (interesting(e.getItem().getItemStack())) {
             // A mob (zombie, fox, allay, piglin...) picked it up: it now holds the item.
             Entity mob = e.getEntity();
-            Bukkit.getScheduler().runTask(plugin, () -> { if (mob.isValid()) enqueue(Holders.entityId(mob.getUniqueId())); });
+            Sched.global(plugin, () -> { if (mob.isValid()) enqueue(Holders.entityId(mob.getUniqueId())); });
         }
     }
 
@@ -590,7 +637,7 @@ public final class LedgerService implements Listener {
         String id = Holders.entityId(e.getRightClicked().getUniqueId());
         toucher.put(id, e.getPlayer().getUniqueId());
         Player p = e.getPlayer();
-        Bukkit.getScheduler().runTask(plugin, () -> { enqueuePlayer(p); enqueue(id); });
+        Sched.global(plugin, () -> { enqueuePlayer(p); enqueue(id); });
     }
 
     @EventHandler(priority = EventPriority.MONITOR) public void interactBlock(PlayerInteractEvent e) {
@@ -605,7 +652,7 @@ public final class LedgerService implements Listener {
         String id = Holders.blockId(b);
         toucher.put(id, e.getPlayer().getUniqueId());
         Player p = e.getPlayer();
-        Bukkit.getScheduler().runTask(plugin, () -> { enqueuePlayer(p); enqueue(id); });
+        Sched.global(plugin, () -> { enqueuePlayer(p); enqueue(id); });
     }
 
     /**
@@ -619,7 +666,7 @@ public final class LedgerService implements Listener {
         Block b = e.getBlockPlaced();
         String key = pos(b.getWorld(), b.getX(), b.getY(), b.getZ());
         placedSeals.put(key, serial);
-        Bukkit.getScheduler().runTask(plugin, () -> {
+        Sched.region(plugin, b.getLocation(), () -> {
             if (!(b.getState(false) instanceof org.bukkit.block.TileState tile) || !Tag.SHULKER_BOXES.isTagged(b.getType())) return;
             tile.getPersistentDataContainer().set(seal.key(), org.bukkit.persistence.PersistentDataType.STRING, serial);
             enqueue(Holders.blockId(b));
@@ -705,19 +752,19 @@ public final class LedgerService implements Listener {
         Entity en = e.getEntity();
         if (!enabled || !(en instanceof ArmorStand || en instanceof ItemFrame || (en instanceof InventoryHolder && !(en instanceof Player))
                 || en instanceof LivingEntity l && !(en instanceof Player) && holders.holdsItems(l))) return;
-        Bukkit.getScheduler().runTask(plugin, () -> { if (en.isValid()) enqueue(Holders.entityId(en.getUniqueId())); });
+        Sched.global(plugin, () -> { if (en.isValid()) enqueue(Holders.entityId(en.getUniqueId())); });
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true) public void standChange(PlayerArmorStandManipulateEvent e) {
         if (!enabled) return;
         toucher.put(Holders.entityId(e.getRightClicked().getUniqueId()), e.getPlayer().getUniqueId());
-        Bukkit.getScheduler().runTask(plugin, () -> { enqueuePlayer(e.getPlayer()); enqueue(Holders.entityId(e.getRightClicked().getUniqueId())); });
+        Sched.global(plugin, () -> { enqueuePlayer(e.getPlayer()); enqueue(Holders.entityId(e.getRightClicked().getUniqueId())); });
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true) public void frameChange(PlayerItemFrameChangeEvent e) {
         if (!enabled) return;
         toucher.put(Holders.entityId(e.getItemFrame().getUniqueId()), e.getPlayer().getUniqueId());
-        Bukkit.getScheduler().runTask(plugin, () -> { enqueuePlayer(e.getPlayer()); enqueue(Holders.entityId(e.getItemFrame().getUniqueId())); });
+        Sched.global(plugin, () -> { enqueuePlayer(e.getPlayer()); enqueue(Holders.entityId(e.getItemFrame().getUniqueId())); });
     }
 
     @EventHandler public void entitiesLoad(EntitiesLoadEvent e) {
