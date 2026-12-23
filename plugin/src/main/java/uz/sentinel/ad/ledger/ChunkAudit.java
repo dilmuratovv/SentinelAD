@@ -3,10 +3,7 @@ package uz.sentinel.ad.ledger;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -51,19 +48,19 @@ public final class ChunkAudit implements Listener {
     private static final long TAKER_MS = 24L * 60 * 60 * 1000;
 
     private static final class Record {
-        Map<String, Integer> blocks, entities;     // null = that part was not counted at unload
-        final Map<UUID, Long> takers = new HashMap<>();
+        volatile Map<String, Integer> blocks, entities;     // null = that part was not counted at unload
+        final Map<UUID, Long> takers = new java.util.concurrent.ConcurrentHashMap<>();
     }
 
     private final SentinelADPlugin plugin;
     private final StackSessions stacks;
     private final CommandActivity commands;
-    private final Path file;
+    private final StateFile file;
     /** Chunk key -> counts recorded at unload. Removed once the chunk is loaded and checked. */
     private final Map<String, Record> unloaded = new java.util.concurrent.ConcurrentHashMap<>();
     /** Chunk key -> players who took watched items out of the loaded chunk (moved into the record on unload). */
     private final Map<String, Map<UUID, Long>> takers = new java.util.concurrent.ConcurrentHashMap<>();
-    private boolean enabled, dirty, remove, started, forgotten;
+    private volatile boolean enabled, dirty, remove, started, forgotten;
     private int minGain;
     private long found;
 
@@ -71,7 +68,7 @@ public final class ChunkAudit implements Listener {
         this.plugin = plugin;
         this.stacks = stacks;
         this.commands = commands;
-        this.file = plugin.getDataFolder().toPath().resolve("chunks.dat");
+        this.file = new StateFile(plugin.getDataFolder().toPath().resolve("chunks.dat"), plugin.getLogger());
     }
 
     public void applyConfig() {
@@ -90,7 +87,7 @@ public final class ChunkAudit implements Listener {
         started = true;
         if (forgotten) plugin.getLogger().info("Chunk rollback guard: a world was rolled back, saved chunk counts are not used.");
         else if (cleanShutdown) load();
-        else if (Files.exists(file)) plugin.getLogger().info("Chunk rollback guard: last shutdown was not clean, saved chunk counts are not used.");
+        else if (Files.exists(file.path())) plugin.getLogger().info("Chunk rollback guard: last shutdown was not clean, saved chunk counts are not used.");
         long every = Math.max(10, plugin.getConfig().getLong("ledger.save-interval-seconds", 60)) * 20L;
         uz.sentinel.common.Sched.globalTimer(plugin, this::save, every, every);
         // Worlds load before plugins: check the chunks that are already there.
@@ -105,8 +102,7 @@ public final class ChunkAudit implements Listener {
             if (c.isEntitiesLoaded()) r.entities = countEntities(List.of(c.getEntities()));
             forgetIfEmpty(key(c), r);
         }
-        dirty = true;
-        save();
+        file.close(lines());
     }
 
     /** A world was restored from a backup: the counts belong to a state that no longer exists. */
@@ -179,7 +175,7 @@ public final class ChunkAudit implements Listener {
     /** Called by the stackable sessions when a player's container lost watched items to the player. */
     public void took(Chunk chunk, UUID player) {
         if (!enabled) return;
-        takers.computeIfAbsent(key(chunk), k -> new HashMap<>()).put(player, System.currentTimeMillis());
+        takers.computeIfAbsent(key(chunk), k -> new java.util.concurrent.ConcurrentHashMap<>()).put(player, System.currentTimeMillis());
     }
 
     // ------------------------------------------------------------------ check
@@ -207,7 +203,7 @@ public final class ChunkAudit implements Listener {
         // Takers stay attached to the loaded chunk so a later rollback still finds them.
         long cutoff = System.currentTimeMillis() - TAKER_MS;
         r.takers.values().removeIf(t -> t < cutoff);
-        if (!r.takers.isEmpty()) takers.computeIfAbsent(k, x -> new HashMap<>()).putAll(r.takers);
+        if (!r.takers.isEmpty()) takers.computeIfAbsent(k, x -> new java.util.concurrent.ConcurrentHashMap<>()).putAll(r.takers);
         if (gains.isEmpty()) return;
         found++;
         String where = c.getWorld().getName() + " chunk " + c.getX() + "," + c.getZ() + " (blocks " + (c.getX() << 4) + ","
@@ -247,47 +243,19 @@ public final class ChunkAudit implements Listener {
 
     /** Takes {@code left[0]} items of {@code m} out of the chunk's containers, then its ground items. Returns a restore id. */
     private String takeFromChunk(Chunk c, Material m, int[] left, boolean entities) {
-        int wanted = left[0];
+        Removal taken = new Removal(m, left[0]);
         for (BlockState state : c.getTileEntities(false)) {
-            if (left[0] <= 0) break;
+            if (taken.left() <= 0) break;
             Inventory inv = Holders.containerInventory(state);
-            if (inv != null) left[0] -= takeFrom(inv, m, left[0]);
+            if (inv != null) taken.from(inv);
         }
         if (entities) for (Entity e : c.getEntities()) {
-            if (left[0] <= 0) break;
-            if (e instanceof Item item && item.getItemStack().getType() == m) {
-                ItemStack s = item.getItemStack();
-                int n = Math.min(left[0], s.getAmount());
-                left[0] -= n;
-                if (n == s.getAmount()) item.remove(); else { s.setAmount(s.getAmount() - n); item.setItemStack(s); }
-            } else if (e instanceof InventoryHolder h && !(e instanceof Player)) {
-                left[0] -= takeFrom(h.getInventory(), m, left[0]);
-            }
+            if (taken.left() <= 0) break;
+            if (e instanceof Item item) taken.from(item);
+            else if (e instanceof InventoryHolder h && !(e instanceof Player)) taken.from(h.getInventory());
         }
-        int taken = wanted - left[0];
-        if (taken <= 0 || plugin.ledger() == null) return null;
-        List<String> ids = new ArrayList<>();
-        int rest = taken;
-        while (rest > 0) { // back up in stacks the item format accepts
-            int n = Math.min(rest, m.getMaxStackSize());
-            String id = plugin.ledger().backup(new ItemStack(m, n));
-            if (id != null) ids.add(id);
-            rest -= n;
-        }
-        return ids.isEmpty() ? null : String.join(" ", ids);
-    }
-
-    private static int takeFrom(Inventory inv, Material m, int amount) {
-        int left = amount;
-        ItemStack[] contents = inv.getContents();
-        for (int i = 0; i < contents.length && left > 0; i++) {
-            ItemStack item = contents[i];
-            if (item == null || item.getType() != m) continue;
-            int n = Math.min(left, item.getAmount());
-            left -= n;
-            if (n == item.getAmount()) inv.setItem(i, null); else { item.setAmount(item.getAmount() - n); inv.setItem(i, item); }
-        }
-        return amount - left;
+        left[0] = taken.left();
+        return plugin.ledger() == null ? null : plugin.ledger().backup(taken);
     }
 
     // ------------------------------------------------------------------ persistence
@@ -298,6 +266,10 @@ public final class ChunkAudit implements Listener {
         takers.values().removeIf(Map::isEmpty);
         if (!dirty) return;
         dirty = false;
+        file.saveAsync(r -> uz.sentinel.common.Sched.async(plugin, r), this::lines); // the maps are safe to walk from there
+    }
+
+    private List<String> lines() {
         List<String> lines = new ArrayList<>(unloaded.size() + 1);
         lines.add("#sentinelad-chunks v1");
         for (Map.Entry<String, Record> e : unloaded.entrySet()) {
@@ -305,20 +277,13 @@ public final class ChunkAudit implements Listener {
             lines.add(e.getKey() + "\t" + (r.blocks == null ? "?" : Amounts.format(r.blocks)) + "\t"
                     + (r.entities == null ? "?" : Amounts.format(r.entities)) + "\t" + Amounts.formatTimes(r.takers));
         }
-        try {
-            Files.createDirectories(file.toAbsolutePath().getParent());
-            Path tmp = file.resolveSibling("chunks.dat.tmp");
-            Files.write(tmp, lines, StandardCharsets.UTF_8);
-            Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING);
-        } catch (IOException ex) {
-            plugin.getLogger().log(Level.WARNING, "Could not save chunks.dat: " + ex.getMessage());
-        }
+        return lines;
     }
 
     private void load() {
-        if (!Files.isRegularFile(file)) return;
+        if (!Files.isRegularFile(file.path())) return;
         try {
-            for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
+            for (String line : Files.readAllLines(file.path(), StandardCharsets.UTF_8)) {
                 if (line.startsWith("#")) continue;
                 String[] p = line.split("\t");
                 if (p.length != 4) continue;

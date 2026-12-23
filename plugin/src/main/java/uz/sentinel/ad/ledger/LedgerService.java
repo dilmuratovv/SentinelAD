@@ -3,12 +3,8 @@ package uz.sentinel.ad.ledger;
 import uz.sentinel.common.Sched;
 
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
-import java.util.HashMap;
-import java.util.HashSet;
+import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -81,7 +77,7 @@ public final class LedgerService implements Listener {
     private final Holders holders;
     private final LedgerStore store = new LedgerStore();
     private final Path file;
-    private final Path removedDir;
+    private final RemovedFiles removed;
 
     private final LinkedHashMap<String, Supplier<Scan>> queue = new LinkedHashMap<>();
     /** Busy holders (a player clicking) wait here a few ticks so one burst of clicks costs one scan. */
@@ -112,9 +108,8 @@ public final class LedgerService implements Listener {
 
     /** Runs when item locations are forgotten (world rollback, /sad ledger reset). */
     public void onForget(Runnable r) { onForget.add(r); }
-    private boolean dirty;
+    private volatile boolean dirty;
     private long scans, conflicts, removedCount, restamped;
-    private int removedSeq;
 
     public LedgerService(SentinelADPlugin plugin, Seal seal, CommandActivity commands) {
         this.plugin = plugin;
@@ -123,7 +118,7 @@ public final class LedgerService implements Listener {
         this.scanner = new ItemScanner(seal);
         this.holders = new Holders(scanner, seal);
         this.file = plugin.getDataFolder().toPath().resolve("ledger.dat");
-        this.removedDir = plugin.getDataFolder().toPath().resolve("removed");
+        this.removed = new RemovedFiles(plugin.getDataFolder().toPath().resolve("removed"));
     }
 
     public Holders holders() { return holders; }
@@ -166,8 +161,9 @@ public final class LedgerService implements Listener {
     public boolean enabled() { return enabled; }
 
     public void stop() {
-        if (!enabled) return;
-        for (Player p : Bukkit.getOnlinePlayers()) { process(holders.player(p, false)); process(holders.ender(p, false)); }
+        // Also with ledger.enabled: false: the clean mark in this file is what tells the crash journal and the chunk and
+        // offline checks that the last run did not crash.
+        if (enabled) for (Player p : Bukkit.getOnlinePlayers()) { process(holders.player(p, false)); process(holders.ender(p, false)); }
         synchronized (saveLock) { // waits for a background save in progress; later ones see closed and skip
             closed = true;
             try {
@@ -536,25 +532,43 @@ public final class LedgerService implements Listener {
     /** Stores an item the plugin took away so that {@code /sad restore <id>} can give it back. Returns the id or null. */
     public String backup(ItemStack item) {
         try {
-            Files.createDirectories(removedDir);
-            String id = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss")) + "-" + (++removedSeq);
-            Files.write(removedDir.resolve(id + ".bin"), item.serializeAsBytes());
-            return id;
+            return removed.put(item.serializeAsBytes());
         } catch (IOException | RuntimeException e) {
             plugin.getLogger().log(Level.WARNING, "Could not save the removed item: " + e.getMessage());
             return null;
         }
     }
 
-    /** Returns a previously removed item, or null. */
-    public ItemStack loadRemoved(String id) {
-        if (!id.matches("[0-9]{8}-[0-9]{6}-[0-9]+")) return null;
+    /** Backs up what was taken, in stacks the item format accepts. Returns the ids separated by spaces, or null. */
+    String backup(Removal taken) {
+        List<String> ids = new ArrayList<>();
+        for (ItemStack kind : taken.items()) for (int n : Amounts.stacks(kind.getAmount(), kind.getMaxStackSize())) {
+            ItemStack stack = kind.clone();
+            stack.setAmount(n);
+            String id = backup(stack);
+            if (id != null) ids.add(id);
+        }
+        return ids.isEmpty() ? null : String.join(" ", ids);
+    }
+
+    /** Hands out a previously removed item, once: null when the id is unknown, already given back or unreadable. */
+    public ItemStack claimRemoved(String id) {
         try {
-            return ItemStack.deserializeBytes(Files.readAllBytes(removedDir.resolve(id + ".bin")));
+            byte[] item = removed.claim(id);
+            if (item == null) return null;
+            try {
+                return ItemStack.deserializeBytes(item);
+            } catch (RuntimeException e) {
+                removed.unclaim(id);
+                throw e;
+            }
         } catch (IOException | RuntimeException e) {
+            plugin.getLogger().log(Level.WARNING, "Could not restore the removed item " + id + ": " + e.getMessage());
             return null;
         }
     }
+
+    public boolean wasRestored(String id) { return removed.wasRestored(id); }
 
     // ------------------------------------------------------------------ commands support
 

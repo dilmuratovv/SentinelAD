@@ -158,6 +158,12 @@ public final class SentinelADPlugin extends JavaPlugin {
     public Seal seal() { return seal; }
     public LedgerService ledger() { return ledger; }
     public uz.sentinel.ad.ledger.ChunkAudit chunks() { return chunks; }
+    /** Writes a staff action to the console and the dupe log. */
+    public void audit(String text) {
+        getLogger().info(text);
+        AuditLog log = auditLog;
+        if (log != null) log.note(text);
+    }
     public long droppedLogLines() { AuditLog log = auditLog; return log == null ? 0 : log.dropped(); }
     public String prefix() { return msg.prefix(); }
     public Msg msg() { return msg; }

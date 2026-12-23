@@ -65,7 +65,7 @@ Together: SentinelGuard adds the findings of SentinelAC, SentinelAD and Sentinel
 
 Every unstackable item gets a serial stored in its `custom_data` the first time SentinelAD sees it. After anything changes (a click, a pickup, a hopper, a chunk load...) the affected holders are scanned and the ledger records where each serial was last seen (`ledger.dat`, kept across restarts).
 
-When a serial is found in a second holder, SentinelAD checks both places live. If the old place no longer holds it, the item simply moved. If both still hold it after `confirm-delay-ticks` (2 s by default, so short-lived states of other plugins pass), it is a duplicate: the **newer copy is removed** and saved to `plugins/SentinelAD/removed/`.
+When a serial is found in a second holder, SentinelAD checks both places live. If the old place no longer holds it, the item simply moved. If both still hold it after `confirm-delay-ticks` (2 s by default, so short-lived states of other plugins pass), it is a duplicate: the **newer copy is removed** and saved to `plugins/SentinelAD/removed/` (`<id>.bin`; `<id>.restored` once given back). These files are never deleted automatically.
 
 - Creative players and players with `sentinel.ad.bypass` are never stripped; their copy just gets a new serial.
 - If the other place cannot be checked (offline player, unloaded chunk), nothing is removed — only a 60% alert.
@@ -121,7 +121,7 @@ Everything is on by default. Staff with `sentinel.ad.alerts` (op) see alerts in 
 | `/sad inspect` | Where the held item's seal was last seen. | `sentinel.ad.inspect` |
 | `/sad seal` | Seal the held item manually. | `sentinel.ad.seal` |
 | `/sad ledger [stats\|reset]` | Ledger statistics, or forget all locations. | `sentinel.ad.ledger` |
-| `/sad restore <id>` | Give back an item SentinelAD removed. | `sentinel.ad.restore` |
+| `/sad restore <id>` | Give back an item SentinelAD removed, once per id. Logged with the staff member's name. | `sentinel.ad.restore` |
 | `/sad recent [n]` | Latest findings. | `sentinel.ad.recent` |
 | `/sad reload` | Reload `config.yml`. | `sentinel.ad.reload` |
 | `/sad testflag <player>` | Send a test alert (never punishes). | `sentinel.ad.testflag` |

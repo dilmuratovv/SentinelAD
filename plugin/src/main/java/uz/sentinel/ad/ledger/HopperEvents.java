@@ -29,7 +29,7 @@ final class HopperEvents {
     /** Re-reads the Paper world configuration (on enable and reload). Logs the worlds where move events are off. */
     static void load(Logger log) {
         DISABLED.clear();
-        defaults = read(new File(Bukkit.getWorldContainer(), "config/paper-world-defaults.yml"), false);
+        defaults = read(new File("config/paper-world-defaults.yml"), false);
         for (World w : Bukkit.getWorlds()) {
             if (disabledIn(w)) log.warning("Paper hopper.disable-move-event is true in world '" + w.getName()
                     + "': hopper transfers cannot be seen, so containers fed by hoppers or droppers are not checked for stackable dupes there.");
@@ -40,8 +40,14 @@ final class HopperEvents {
         if (w == null) return false;
         return DISABLED.computeIfAbsent(w.getName(), n -> {
             boolean base = defaults != null && defaults;
-            return read(new File(w.getWorldFolder(), "paper-world.yml"), base);
+            return read(new File(folder(w), "paper-world.yml"), base);
         });
+    }
+
+    /** Where Paper keeps this world's config: the dimension folder on 26.x, the world folder before. */
+    static File folder(World w) {
+        try { return ((java.nio.file.Path) w.getClass().getMethod("getWorldPath").invoke(w)).toFile(); }
+        catch (ReflectiveOperationException | RuntimeException older) { return w.getWorldFolder(); }
     }
 
     private static boolean read(File f, boolean fallback) {

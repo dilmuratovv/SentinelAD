@@ -2,7 +2,6 @@ package uz.sentinel.ad.ledger;
 
 import java.util.EnumMap;
 import java.util.EnumSet;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -284,29 +283,12 @@ public final class StackSessions implements Listener {
 
     /**
      * Takes the unexplained amount back, first from the player and then from the container that was open (hoppers and
-     * redstone machines write there). Returns the restore id of the backed-up items, or null.
+     * redstone machines write there). Returns the restore ids of the backed-up items, or null.
      */
     private String take(Player p, Inventory top, Material m, int amount, int[] untaken) {
-        int wanted = amount;
-        amount -= takeFrom(p.getInventory(), m, amount);
-        if (amount > 0) amount -= takeFrom(top, m, amount);
-        untaken[0] = amount;
-        int taken = wanted - amount;
-        if (taken <= 0 || plugin.ledger() == null) return null;
-        return plugin.ledger().backup(new ItemStack(m, taken));
-    }
-
-    private static int takeFrom(Inventory inv, Material m, int amount) {
-        int left = amount;
-        ItemStack[] contents = inv.getContents();
-        for (int i = 0; i < contents.length && left > 0; i++) {
-            ItemStack item = contents[i];
-            if (item == null || item.getType() != m) continue;
-            int n = Math.min(left, item.getAmount());
-            left -= n;
-            if (n == item.getAmount()) inv.setItem(i, null); else { item.setAmount(item.getAmount() - n); inv.setItem(i, item); }
-        }
-        return amount - left;
+        Removal taken = new Removal(m, amount).from(p.getInventory()).from(top);
+        untaken[0] = taken.left();
+        return plugin.ledger() == null ? null : plugin.ledger().backup(taken);
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)

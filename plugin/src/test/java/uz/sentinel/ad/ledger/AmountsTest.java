@@ -36,4 +36,12 @@ class AmountsTest {
         assertEquals(Map.of(id, 42L), Amounts.parseTimes(Amounts.formatTimes(Map.of(id, 42L))));
         assertEquals("+64 diamond, +3 totem_of_undying", Amounts.describe(new java.util.TreeMap<>(m)));
     }
+
+    @Test
+    void largeAmountsAreCutIntoStacks() {
+        assertEquals(java.util.List.of(64, 64, 64, 8), Amounts.stacks(200, 64));
+        assertEquals(java.util.List.of(64), Amounts.stacks(64, 64));
+        assertEquals(java.util.List.of(1, 1, 1), Amounts.stacks(3, 1));
+        assertTrue(Amounts.stacks(0, 64).isEmpty());
+    }
 }

@@ -1,6 +1,8 @@
 package uz.sentinel.ad.ledger;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.UUID;
@@ -25,6 +27,13 @@ public final class Amounts {
     public static Map<String, Integer> sum(Map<String, Integer> a, Map<String, Integer> b) {
         Map<String, Integer> out = new TreeMap<>(a);
         b.forEach((k, v) -> out.merge(k, v, Integer::sum));
+        return out;
+    }
+
+    /** {@code amount} cut into stacks of at most {@code max}; the item format cannot store more than 99 in one. */
+    public static List<Integer> stacks(int amount, int max) {
+        List<Integer> out = new ArrayList<>();
+        for (int rest = amount; rest > 0; rest -= max) out.add(Math.min(rest, max));
         return out;
     }
 

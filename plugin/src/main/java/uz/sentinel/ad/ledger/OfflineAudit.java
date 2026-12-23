@@ -3,10 +3,7 @@ package uz.sentinel.ad.ledger;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -49,9 +46,9 @@ public final class OfflineAudit implements Listener {
     private final SentinelADPlugin plugin;
     private final StackSessions stacks;
     private final CommandActivity commands;
-    private final Path file;
+    private final StateFile file;
     private final Map<UUID, Snapshot> snapshots = new java.util.concurrent.ConcurrentHashMap<>();
-    private boolean enabled, remove, dirty;
+    private volatile boolean enabled, remove, dirty;
     private int minGain;
     private CrashJournal journal;
     private NetworkStore network;
@@ -66,7 +63,7 @@ public final class OfflineAudit implements Listener {
         this.plugin = plugin;
         this.stacks = stacks;
         this.commands = commands;
-        this.file = plugin.getDataFolder().toPath().resolve("players.dat");
+        this.file = new StateFile(plugin.getDataFolder().toPath().resolve("players.dat"), plugin.getLogger());
     }
 
     public void applyConfig() {
@@ -92,7 +89,7 @@ public final class OfflineAudit implements Listener {
         // later autosave: compare nothing from before the crash.
         if (cleanShutdown) load();
         else {
-            if (Files.exists(file)) plugin.getLogger().info("Offline inventory check: last shutdown was not clean, players.dat is not used.");
+            if (Files.exists(file.path())) plugin.getLogger().info("Offline inventory check: last shutdown was not clean, players.dat is not used.");
             // Quit snapshots in the crash journal hold: the server saved those players when they left.
             long at = System.currentTimeMillis() - 1;
             if (journal != null) journal.quitSnapshots().forEach((id, m) -> snapshots.put(id, new Snapshot(m, at)));
@@ -117,8 +114,7 @@ public final class OfflineAudit implements Listener {
         if (!enabled) return;
         // Players still online when the server stops quit after plugins are disabled: snapshot them now.
         for (Player p : Bukkit.getOnlinePlayers()) snapshots.put(p.getUniqueId(), new Snapshot(count(p), System.currentTimeMillis()));
-        dirty = true;
-        save();
+        file.close(lines());
     }
 
     /** A world was restored from a backup: player data may have been restored with it. */
@@ -333,17 +329,10 @@ public final class OfflineAudit implements Listener {
             if (removeStacks) for (Map.Entry<String, Integer> g : gains.entrySet()) {
                 Material m = Material.matchMaterial(g.getKey());
                 if (m == null) continue;
-                int wanted = g.getValue();
-                int taken = takeFrom(p.getInventory(), m, wanted);
-                taken += takeFrom(p.getEnderChest(), m, wanted - taken);
-                left += wanted - taken;
-                int rest = taken;
-                while (rest > 0) {
-                    int n = Math.min(rest, m.getMaxStackSize());
-                    String id = plugin.ledger() == null ? null : plugin.ledger().backup(new ItemStack(m, n));
-                    if (id != null) text.append(" [restore id ").append(id).append(']');
-                    rest -= n;
-                }
+                Removal taken = new Removal(m, g.getValue()).from(p.getInventory()).from(p.getEnderChest());
+                left += taken.left();
+                String id = plugin.ledger() == null ? null : plugin.ledger().backup(taken);
+                if (id != null) text.append(" [restore id ").append(id).append(']');
             }
             for (String serial : extraSerials) {
                 ItemStack gone = removeSealed(p, serial);
@@ -371,24 +360,15 @@ public final class OfflineAudit implements Listener {
         return null;
     }
 
-    private static int takeFrom(Inventory inv, Material m, int amount) {
-        int left = amount;
-        ItemStack[] contents = inv.getContents();
-        for (int i = 0; i < contents.length && left > 0; i++) {
-            ItemStack item = contents[i];
-            if (item == null || item.getType() != m) continue;
-            int n = Math.min(left, item.getAmount());
-            left -= n;
-            if (n == item.getAmount()) inv.setItem(i, null); else { item.setAmount(item.getAmount() - n); inv.setItem(i, item); }
-        }
-        return amount - left;
-    }
-
     // ------------------------------------------------------------------ persistence
 
     private void save() {
         if (!dirty) return;
         dirty = false;
+        file.saveAsync(r -> uz.sentinel.common.Sched.async(plugin, r), this::lines); // the map is safe to walk from there
+    }
+
+    private List<String> lines() {
         List<String> lines = new ArrayList<>(snapshots.size() + 1);
         lines.add("#sentinelad-players v1");
         long cutoff = System.currentTimeMillis() - Math.max(1, plugin.getConfig().getLong("ledger.retention-days", 60)) * 86_400_000L;
@@ -396,20 +376,13 @@ public final class OfflineAudit implements Listener {
         for (Map.Entry<UUID, Snapshot> e : snapshots.entrySet()) {
             lines.add(e.getKey() + "\t" + e.getValue().at() + "\t" + Amounts.format(e.getValue().amounts()));
         }
-        try {
-            Files.createDirectories(file.toAbsolutePath().getParent());
-            Path tmp = file.resolveSibling("players.dat.tmp");
-            Files.write(tmp, lines, StandardCharsets.UTF_8);
-            Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING);
-        } catch (IOException ex) {
-            plugin.getLogger().log(Level.WARNING, "Could not save players.dat: " + ex.getMessage());
-        }
+        return lines;
     }
 
     private void load() {
-        if (!Files.isRegularFile(file)) return;
+        if (!Files.isRegularFile(file.path())) return;
         try {
-            for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
+            for (String line : Files.readAllLines(file.path(), StandardCharsets.UTF_8)) {
                 if (line.startsWith("#")) continue;
                 String[] p = line.split("\t");
                 if (p.length != 3) continue;

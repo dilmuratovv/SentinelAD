@@ -39,8 +39,13 @@ public final class AuditLog implements AutoCloseable {
                 (task, pool) -> dropped.incrementAndGet());
     }
 
-    public void write(Finding finding) {
-        String line = finding.toLogLine() + System.lineSeparator();
+    public void write(Finding finding) { line(finding.toLogLine()); }
+
+    /** Something staff did, e.g. giving a removed item back. */
+    public void note(String text) { line(Instant.now() + " " + text.replace('\n', ' ').replace('\r', ' ')); }
+
+    private void line(String text) {
+        String line = text + System.lineSeparator();
         writer.execute(() -> append(line));
     }
 

@@ -80,8 +80,13 @@ public final class SadCommand {
     private void restore(CommandSender sender, String label, String[] args) {
         if (!(sender instanceof Player player)) { msg.key(sender, "player-only"); return; }
         if (args.length < 1) { msg.key(sender, "usage", "label", label, "usage", "restore <id>"); return; }
-        var item = plugin.ledger().loadRemoved(args[0]);
-        if (item == null) { msg.send(sender, "&cBu id bilan olib tashlangan buyum yo'q."); return; }
+        var item = plugin.ledger().claimRemoved(args[0]);
+        if (item == null) {
+            msg.send(sender, plugin.ledger().wasRestored(args[0]) ? "&cBu buyum allaqachon qaytarilgan." : "&cBu id bilan olib tashlangan buyum yo'q.");
+            return;
+        }
+        plugin.audit("restore id=" + args[0] + " by=" + player.getName() + " uuid=" + player.getUniqueId() + " item="
+                + item.getAmount() + "x" + item.getType().name().toLowerCase(java.util.Locale.ROOT));
         plugin.seal().replace(item); // the original is gone, so the returned item must not clash with a stale serial
         Sched.onEntity(plugin, player, () -> {
             var left = player.getInventory().addItem(item);
